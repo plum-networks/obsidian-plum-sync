@@ -3,6 +3,7 @@ import { PlumAuthError, PlumForbiddenError, type DriveEntry, type PlumClient } f
 import type PlumSyncPlugin from "../main.js";
 import { sha256Hex, pool } from "./hash.js";
 import { useBaseFor } from "./base.js";
+import { assertSyncableRel, syncableRel } from "./paths.js";
 
 type ActionKind = "upload" | "download" | "delLocal" | "delRemote" | "conflict";
 interface Action {
@@ -101,15 +102,18 @@ export class SyncEngine {
     await client.drive.ensureDir(root);
 
     // 1) enumerate both sides
+    // Only ordinary visible paths on both sides (paths.ts): a remote
+    // `.obsidian/...` or `../...` is neither downloaded nor, later, deleted.
+    const configDir = this.plugin.app.vault.configDir;
     const localFiles = new Map<string, TFile>();
     for (const f of this.plugin.app.vault.getFiles()) {
-      localFiles.set(f.path, f);
+      if (syncableRel(f.path, configDir)) localFiles.set(f.path, f);
     }
     const remote = new Map<string, DriveEntry>();
     for await (const e of client.drive.listAll(root, { recursive: true, hash: true })) {
       if (e.isDir) continue;
       const rel = relFromRemote(root, e.path);
-      if (rel) remote.set(rel, e);
+      if (rel && syncableRel(rel, configDir)) remote.set(rel, e);
     }
 
     // 2) local hashes (reuse the base snapshot when mtime is unchanged)
@@ -239,6 +243,7 @@ export class SyncEngine {
   }
 
   private async writeLocal(rel: string, buf: ArrayBuffer): Promise<void> {
+    assertSyncableRel(rel, this.plugin.app.vault.configDir); // second line of defence
     const dir = parentOf(rel);
     if (dir) await this.ensureLocalDir(dir);
     await this.plugin.app.vault.adapter.writeBinary(rel, buf);
