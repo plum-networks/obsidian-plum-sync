@@ -4,6 +4,7 @@ import type PlumSyncPlugin from "../main.js";
 import { sha256Hex, pool } from "./hash.js";
 import { useBaseFor } from "./base.js";
 import { assertSyncableRel, syncableRel } from "./paths.js";
+import { holdMassDeletes, remoteFolderExists } from "./guard.js";
 
 type ActionKind = "upload" | "download" | "delLocal" | "delRemote" | "conflict";
 interface Action {
@@ -99,6 +100,14 @@ export class SyncEngine {
       conflicts: 0,
       errors: 0,
     };
+    // A remote folder that is not there (deleted or moved on the box) is not
+    // "every file deleted": start from an empty base, so everything is
+    // uploaded again and nothing here is deleted.
+    const existed = await remoteFolderExists((p) => client.drive.list(p, { limit: 1 }), root);
+    if (existed === false && Object.keys(this.plugin.settings.base).length > 0) {
+      this.plugin.settings.base = {};
+      new Notice("Plum: the vault's folder on your box is gone, so this sync uploads the vault again and deletes nothing.");
+    }
     await client.drive.ensureDir(root);
 
     // 1) enumerate both sides
@@ -153,10 +162,19 @@ export class SyncEngine {
       }
     }
 
+    // 3b) too many deletions at once → do none of them, and ask (guard.ts).
+    const allowOnce = this.plugin.settings.allowDeletesOnce;
+    const { run: toRun, held } = holdMassDeletes(actions, Object.keys(base).length, allowOnce);
+    this.plugin.settings.allowDeletesOnce = false;
+    this.plugin.settings.heldDeletes = held;
+    if (held) {
+      new Notice(`Plum: this sync wanted to delete ${held} files. Nothing was deleted — check Settings › Plum Sync.`, 15000);
+    }
+
     // 4) execute. The four workers share one client, so an expired access
     // token is refreshed once for all of them (the SDK's single flight).
     let ended: unknown = null;
-    await pool(actions, 4, async (a) => {
+    await pool(toRun, 4, async (a) => {
       if (ended) return;
       try {
         await this.exec(a, client, root, localHash);

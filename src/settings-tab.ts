@@ -119,5 +119,27 @@ export class PlumSyncSettingTab extends PluginSettingTab {
             this.display();
           }),
       );
+
+    const held = this.plugin.settings.heldDeletes;
+    if (held > 0) {
+      new Setting(containerEl)
+        .setName("Deletions held back")
+        .setDesc(
+          `The last sync wanted to delete ${held} files and deleted none, because that is a large share of the vault. ` +
+            "Check the vault and the folder on your box. If those files really should go, allow it once.",
+        )
+        .addButton((b) =>
+          b
+            .setButtonText("Allow once")
+            .setWarning()
+            .setDisabled(!connected)
+            .onClick(async () => {
+              this.plugin.settings.allowDeletesOnce = true;
+              await this.plugin.saveSettings();
+              await this.plugin.engine.run();
+              this.display();
+            }),
+        );
+    }
   }
 }
