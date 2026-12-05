@@ -82,6 +82,13 @@ export interface PlumSyncSettings {
   base: Record<string, FileSnapshot>;
   /** Last successful sync (ms epoch); 0 if never. */
   lastSync: number;
+  /**
+   * Deletions the last sync held back because there were too many (guard.ts);
+   * 0 when none. The settings show it with an "Allow once" button.
+   */
+  heldDeletes: number;
+  /** Set by "Allow once": the next sync may delete that many; then cleared. */
+  allowDeletesOnce: boolean;
 
   /** In-flight OAuth request state (verifier+state), cleared after callback. */
   pending: { verifier: string; state: string } | null;
@@ -98,6 +105,8 @@ export const DEFAULT_SETTINGS: PlumSyncSettings = {
   syncOnChange: true,
   base: {},
   lastSync: 0,
+  heldDeletes: 0,
+  allowDeletesOnce: false,
   pending: null,
 };
 
